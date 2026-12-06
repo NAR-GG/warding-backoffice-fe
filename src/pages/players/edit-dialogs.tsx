@@ -76,7 +76,10 @@ export function PlayerEditDialog({ player }: { player: Player }) {
   const [editingAccount, setEditingAccount] = useState(false);
   const [region, setRegion] = useState("KR");
   const [riotId, setRiotId] = useState("");
-  const [verified, setVerified] = useState<Verification | string | null>(null);
+  // 검증 결과는 요청 키(riotId·region)와 함께 둔다 — 아래 verified 참고.
+  const [check, setCheck] = useState<{ riotId: string; region: string; result: Verification | string } | null>(
+    null
+  );
   const [verifying, setVerifying] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -105,7 +108,7 @@ export function PlayerEditDialog({ player }: { player: Player }) {
       setEditingAccount(false);
       setRegion("KR");
       setRiotId("");
-      setVerified(null);
+      setCheck(null);
     }
   };
 
@@ -159,16 +162,21 @@ export function PlayerEditDialog({ player }: { player: Player }) {
 
   // 저장 전 확인: Riot 계정 실존·지역·레벨·티어를 그 자리에서 조회한다(저장 안 함).
   const verify = async () => {
+    const key = { riotId: riotId.trim(), region };
     setVerifying(true);
     try {
-      const params = new URLSearchParams({ riotId: riotId.trim(), region });
-      setVerified(await http("/api/admin/riot-accounts/verify", params));
+      const result: Verification = await http("/api/admin/riot-accounts/verify", new URLSearchParams(key));
+      setCheck({ ...key, result });
     } catch (e) {
-      setVerified(e instanceof Error ? e.message : "검증 실패");
+      setCheck({ ...key, result: e instanceof Error ? e.message : "검증 실패" });
     } finally {
       setVerifying(false);
     }
   };
+  // 결과는 지금 입력과 키가 같을 때만 유효. 검증 중 입력을 바꾸거나 모달을 닫았다 열면 늦게 온 응답이
+  // 다른 입력의 결과로 쓰여 검증 안 된 계정이 저장될 수 있다 — 키가 다르면 없는 결과로 본다.
+  const verified =
+    check && check.riotId === riotId.trim() && check.region === region ? check.result : null;
 
   const teamChanged = teamId !== initialTeamId;
   const accountReady =
@@ -179,6 +187,7 @@ export function PlayerEditDialog({ player }: { player: Player }) {
   // 바뀐 것만 순서대로: 팀 PUT → 계정 POST. 마지막 응답의 선수명·팀을 토스트로 보여 엉뚱한 선수인지 확인.
   const save = async () => {
     setSaving(true);
+    let teamSaved = false;
     try {
       let updated: Player | undefined;
       if (teamChanged) {
@@ -186,6 +195,7 @@ export function PlayerEditDialog({ player }: { player: Player }) {
           method: "PUT",
           body: teamId === NO_TEAM ? { clearCurrentTeam: true } : { currentTeamId: Number(teamId) },
         });
+        teamSaved = true;
       }
       if (accountReady) {
         updated = await http(`/api/admin/players/${player.id}/solo-rank-account`, undefined, {
@@ -198,8 +208,10 @@ export function PlayerEditDialog({ player }: { player: Player }) {
       });
       setOpen(false);
     } catch (e) {
-      toast.error("저장 실패", {
-        description: e instanceof Error ? e.message : "잠시 후 다시 시도해 주세요",
+      const message = e instanceof Error ? e.message : "잠시 후 다시 시도해 주세요";
+      // 팀 PUT 은 이미 커밋됐는데 계정 POST 만 실패한 경우 — 둘 다 실패한 걸로 오해하지 않게 나눠 알린다.
+      toast.error(teamSaved ? "일부만 저장됨" : "저장 실패", {
+        description: teamSaved ? `소속팀은 저장됨 · 알림 계정 저장 실패: ${message}` : message,
       });
     } finally {
       setSaving(false);
@@ -233,7 +245,9 @@ export function PlayerEditDialog({ player }: { player: Player }) {
               {/* 옵션은 LCK 팀뿐이라 LCK CL·해외 선수는 현재 팀이 목록에 없다. 값과 맞는 항목이 없으면
                   Radix 가 빈칸을 그려 "소속 없음"으로 오해된다 — 현재 팀을 항목으로 하나 넣어 준다. */}
               {player.currentTeamId && !teams?.data.some((t) => t.id === player.currentTeamId) && (
-                <SelectItem value={String(player.currentTeamId)}>{player.currentTeamName}</SelectItem>
+                <SelectItem value={String(player.currentTeamId)}>
+                  {player.currentTeamName ?? `팀 #${player.currentTeamId}`}
+                </SelectItem>
               )}
               {(teams?.data ?? []).map((t) => (
                 <SelectItem key={t.id} value={String(t.id)}>
@@ -291,7 +305,16 @@ export function PlayerEditDialog({ player }: { player: Player }) {
           {!editingAccount ? (
             <div className="flex items-center justify-between gap-2 text-sm">
               {primary ? <AccountText account={primary} /> : <span className="text-muted-foreground">알림 계정 없음</span>}
-              <Button variant="outline" size="sm" onClick={() => setEditingAccount(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  // 지역은 현재 주계정 지역으로 미리 채운다(보통 같은 지역 계정으로 바꾸므로)
+                  const current = primary && regionLabel(primary.platform);
+                  setRegion(current && REGIONS.includes(current) ? current : "KR");
+                  setEditingAccount(true);
+                }}
+              >
                 {primary ? "변경" : "추가"}
               </Button>
             </div>
@@ -300,10 +323,7 @@ export function PlayerEditDialog({ player }: { player: Player }) {
               <div className="flex items-center gap-2">
                 <Select
                   value={region}
-                  onValueChange={(v) => {
-                    setRegion(v);
-                    setVerified(null);
-                  }}
+                  onValueChange={setRegion}
                 >
                   <SelectTrigger className="w-20 shrink-0">
                     <SelectValue />
@@ -320,7 +340,6 @@ export function PlayerEditDialog({ player }: { player: Player }) {
                   value={riotId}
                   onChange={(e) => {
                     setRiotId(e.target.value);
-                    setVerified(null); // 입력이 바뀌면 이전 결과를 버린다(과거 결과로 착각 방지)
                   }}
                   placeholder="이름#태그"
                 />
@@ -338,7 +357,7 @@ export function PlayerEditDialog({ player }: { player: Player }) {
                   onClick={() => {
                     setEditingAccount(false);
                     setRiotId("");
-                    setVerified(null);
+                    setCheck(null);
                   }}
                 >
                   취소

@@ -88,7 +88,7 @@ export const XxxList = () => {
 - 토큰은 localStorage(`accessToken`) + Bearer 헤더. **토큰 처리 로직(auth.ts/data.ts) 변경 시 반드시 사람 리뷰 요청.**
 - `dangerouslySetInnerHTML` 금지. 외부 HTML 렌더가 필요해지면 DOMPurify 도입(liveklass `SafeHtml` 참조).
 - dataProvider의 create 차단은 의도된 설계 — 쓰기 기능 추가 요청이 아니면 풀지 말 것.
-- 선수 수정은 서버가 LCK 출전 이력을 재검증 — 프론트 필터를 보안 경계로 취급하지 말 것.
+- 선수 수정의 값 검증은 서버가 한다(알림 계정은 Riot 실존을 서버가 재확인) — 프론트의 검증 버튼·저장 비활성을 보안 경계로 취급하지 말 것.
 - 시크릿/키/DB 접속정보를 코드·문서·커밋에 남기지 말 것.
 
 ## 인증 흐름 (중요)
