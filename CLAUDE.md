@@ -33,7 +33,7 @@ NAR.GG 백오피스(admin) 프론트엔드. 이 파일은 작업 세션(사람/A
 | `src/pages/{members,players,teams}/list.tsx` | 목록(서버 페이징/정렬/검색) |
 | `src/pages/cron-jobs/list.tsx` | Cron 카탈로그(배열 응답, 클라 정렬/필터) |
 | `src/pages/league-configs/list.tsx` | 리그 설정 토글(의존 체인: sync→live→알림) |
-|  `src/pages/players/edit-dialogs.tsx` | 선수 통합 수정 모달(소속팀·이미지·솔랭 계정을 한 창에서, 변경분만 PUT). 서버 검증(LCK 출전 이력) 의존 |
+|  `src/pages/players/edit-dialogs.tsx` | 선수 수정 모달: 소속팀(PUT)·사진(업로드/자동 사진 복귀, 즉시 반영)·알림 계정(검증 후 POST solo-rank-account, 주계정 교체). 보조 계정은 읽기 전용(`riotAccounts`) |
 | `src/pages/auth/{login,callback}.tsx` | 로그인 버튼 / OAuth 콜백(토큰 저장) |
 | `src/index.css` | Tailwind v4 진입점 + OKLch 테마 토큰(`@theme inline`) |
 
@@ -88,7 +88,7 @@ export const XxxList = () => {
 - 토큰은 localStorage(`accessToken`) + Bearer 헤더. **토큰 처리 로직(auth.ts/data.ts) 변경 시 반드시 사람 리뷰 요청.**
 - `dangerouslySetInnerHTML` 금지. 외부 HTML 렌더가 필요해지면 DOMPurify 도입(liveklass `SafeHtml` 참조).
 - dataProvider의 create 차단은 의도된 설계 — 쓰기 기능 추가 요청이 아니면 풀지 말 것.
-- 선수 수정은 서버가 LCK 출전 이력을 재검증 — 프론트 필터를 보안 경계로 취급하지 말 것.
+- 선수 수정의 값 검증은 서버가 한다(알림 계정은 Riot 실존을 서버가 재확인) — 프론트의 검증 버튼·저장 비활성을 보안 경계로 취급하지 말 것.
 - 시크릿/키/DB 접속정보를 코드·문서·커밋에 남기지 말 것.
 
 ## 인증 흐름 (중요)

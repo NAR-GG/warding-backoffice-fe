@@ -4,7 +4,17 @@ import { DataTable, type Column } from "@/components/data-table";
 import { LeagueSelect } from "@/components/league-select";
 import { DeleteRowButton } from "@/components/delete-row-button";
 import { EntityAvatar } from "@/components/entity-avatar";
-import { PlayerEditDialog, displayRiotIds } from "./edit-dialogs";
+import { PlayerEditDialog } from "./edit-dialogs";
+
+// 서버가 실제로 추적하는 계정. 켜진 것만, 주계정 먼저.
+export type RiotAccount = {
+  id: number;
+  playerId: number;
+  riotId: string;
+  platform: string; // KR, NA1, EUW1 …
+  primaryAccount: boolean;
+  enabled: boolean;
+};
 
 export type Player = {
   id: number;
@@ -18,7 +28,24 @@ export type Player = {
   imageLocked: boolean;
   gameAccounts: string | null;
   gameAccountsLocked: boolean;
+  riotAccounts?: RiotAccount[]; // 백엔드 배포 전엔 없음
 };
+
+// ponytail: riotAccounts 백엔드 배포 전 폴백 — 크롤러 목록(gameAccounts JSON)을 KR 먼저로 표시.
+// 배포 후엔 riotAccounts 가 항상 오므로 이 함수째 지운다.
+function legacyRiotIds(raw: string | null): string[] {
+  try {
+    const arr: { region?: string; riotId?: string }[] = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .sort((a, b) => Number(b.region === "KR") - Number(a.region === "KR"))
+      // 크롤러가 붙인 잔여 텍스트("… Unranked")는 태그 뒤 첫 공백에서 자른다
+      .map((a) => a.riotId?.match(/^(.*#\S+)/)?.[1] ?? a.riotId ?? "")
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 export const PlayerList = () => {
   // 기본 정렬: 선수명 가나다/알파벳순. 기본 리그 LCK — 리그가 많아 초기 화면을 좁힌다.
@@ -39,9 +66,7 @@ export const PlayerList = () => {
   const changeLeague = (next: string) =>
     setFilters([{ field: "league", operator: "eq", value: next }], "merge");
 
-  // 수정 버튼은 모든 리그에 노출한다 — 솔랭 계정 부착은 LCK 이력이 없어도 가능하기 때문
-  // (LCK CL·해외 선수 추가 요청이 이 경로로 들어온다). 팀 이동·잠금 해제는 여전히 LCK 한정이고
-  // 서버가 재검증하므로, 다이얼로그가 변경 내용에 따라 호출 경로를 고른다.
+  // 수정 버튼은 모든 리그 선수에게 노출한다(LCK CL·해외 선수도 팀·사진·알림 계정 수정 가능).
   const columns: Column<Player>[] = [
     { key: "id", title: "ID", sortable: true },
     {
@@ -61,8 +86,10 @@ export const PlayerList = () => {
       key: "gameAccounts",
       title: "솔랭 계정",
       render: (row) => {
-        // 계정이 많으면 행이 지저분해져서 주계정(KR 우선) 1개 + 개수만 표시. 전체는 수정 다이얼로그에서.
-        const ids = displayRiotIds(row.gameAccounts);
+        // 주계정 1개 + 개수만 표시. 전체는 수정 다이얼로그에서.
+        const ids = row.riotAccounts
+          ? row.riotAccounts.map((a) => a.riotId)
+          : legacyRiotIds(row.gameAccounts);
         return (
           <span className="flex items-center gap-1 text-sm whitespace-nowrap">
             {ids.length ? ids[0] : "-"}
